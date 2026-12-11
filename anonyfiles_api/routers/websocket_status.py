@@ -1,6 +1,7 @@
 # anonyfiles/anonyfiles_api/routers/websocket_status.py
 
 import asyncio
+import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
@@ -20,6 +21,14 @@ async def websocket_job_status(websocket: WebSocket, job_id: str) -> None:
         job_id: Identifier of the job to monitor.
     """
     if not websocket_has_valid_api_key(websocket):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    # Identifiant non-UUID refusé : Job() construit un chemin à partir de
+    # job_id, on n'accepte donc que la forme générée par l'API.
+    try:
+        job_id = str(uuid.UUID(job_id))
+    except ValueError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 

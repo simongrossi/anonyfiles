@@ -115,6 +115,7 @@ class PdfProcessor(BaseProcessor):
                         redacted_areas.append(rect)
                 if redacted_areas:
                     page.apply_redactions()
+            self._strip_hidden_content(doc, replacement_map)
             self._assert_no_sensitive_text_remains(doc, replacement_map)
             doc.save(output_path, garbage=4, deflate=True, clean=True)
         finally:
@@ -150,6 +151,42 @@ class PdfProcessor(BaseProcessor):
     def _replacement_font_size(self, rect: fitz.Rect) -> float:
         return max(4.0, min(11.0, rect.height * 0.7))
 
+    def _strip_hidden_content(
+        self, doc: fitz.Document, replacement_map: ReplacementMap
+    ) -> None:
+        """Retire ce qui peut contenir des données hors du texte des pages.
+
+        * métadonnées (auteur, titre, sujet, mots-clés…) et métadonnées XMP ;
+        * annotations restantes (notes, commentaires de relecture, surlignages
+          avec leur auteur) — les liens et champs de formulaire ne sont pas
+          des annotations au sens de PyMuPDF et sont conservés ;
+        * fichiers joints ;
+        * titres des signets, passés au même remplacement que le texte.
+        """
+        doc.set_metadata({})
+        doc.del_xml_metadata()
+
+        for page in doc:
+            annot = page.first_annot
+            while annot:
+                annot = page.delete_annot(annot)
+
+        for name in list(doc.embfile_names()):
+            doc.embfile_del(name)
+
+        toc = doc.get_toc(simple=True)
+        if toc:
+            ordered = sorted(
+                replacement_map.items(), key=lambda item: len(item[0]), reverse=True
+            )
+            for entry in toc:
+                title = entry[1]
+                for original_text, replacement_text in ordered:
+                    if original_text:
+                        title = title.replace(original_text, replacement_text)
+                entry[1] = title
+            doc.set_toc(toc)
+
     def _assert_no_sensitive_text_remains(
         self, doc: fitz.Document, replacement_map: ReplacementMap
     ) -> None:
@@ -184,7 +221,8 @@ class PdfProcessor(BaseProcessor):
                 if page_num < len(final_processed_blocks):
                     text = final_processed_blocks[page_num]
                 new_page.insert_textbox(rect, text)
-            new_doc.save(output_path)
+            self._strip_hidden_content(new_doc, {})
+            new_doc.save(output_path, garbage=4, deflate=True, clean=True)
         finally:
             new_doc.close()
             original_doc.close()

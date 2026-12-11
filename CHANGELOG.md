@@ -6,6 +6,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) et la ge
 
 ---
 
+## [Non publié]
+
+### Sécurité / confidentialité
+- **Journal persistant sans données personnelles.** `~/.anonyfiles/logs/…/cli_audit_log.jsonl`, qui n'est pas couvert par la purge des jobs, recevait la liste des entités détectées en clair et les paires original → remplacement du journal d'audit (soit la table de correspondance). Il ne contient plus que des comptages par type (`entities_by_type`, `replacements_by_rule_type`).
+- **Word : révisions, commentaires, liens et propriétés.** Les révisions suivies sont acceptées avant l'extraction (le texte inséré n'était pas vu, donc pas anonymisé ; le texte supprimé restait dans le fichier). Les commentaires et leurs auteurs sont retirés. Le texte des liens hypertexte est désormais remplacé (il restait en clair, suivi du remplaçant). Les propriétés du fichier (auteur, « modifié par », titre, société…) et les propriétés personnalisées sont vidées.
+- **PDF : métadonnées et contenus annexes.** Métadonnées et XMP vidés, annotations (notes, commentaires de relecture) et fichiers joints supprimés, titres des signets passés au même remplacement que le texte.
+- **Rétention plus courte par défaut** : `ANONYFILES_JOB_RETENTION_HOURS` passe de 24 à 1, balayage toutes les 15 min au lieu de 60.
+- **Identifiants de tâche** : `/deanonymize_status/{job_id}` et `/ws/{job_id}` n'acceptent plus que des UUID, comme les autres routes.
+
+### Corrigé
+- **nginx (Docker) refusait les fichiers de plus de 1 Mo** (413) : `client_max_body_size 100m`, envoi sans tampon disque, délais allongés, en-têtes `Referrer-Policy: no-referrer`, `X-Content-Type-Options`, `X-Frame-Options`.
+- **Limite de débit partagée par tous les utilisateurs derrière nginx** : uvicorn lancé avec `--proxy-headers`, et `FORWARDED_ALLOW_IPS=*` dans `docker-compose.yml` (API joignable uniquement par nginx).
+
 ## [1.6.2] – 2026-10-02
 
 ### Corrigé

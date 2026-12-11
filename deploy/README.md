@@ -40,7 +40,7 @@ Les variables d'environnement à définir (dans `/etc/default/anonyfiles-api` pa
 - `ANONYFILES_PORT` : port d'écoute (ex. `8000`)
 - `ANONYFILES_JOBS_DIR` : répertoire des jobs (défaut `jobs`)
 - `ANONYFILES_MAX_UPLOAD_SIZE_MB` : taille max d'un fichier téléversé en Mio (défaut `100`)
-- `ANONYFILES_JOB_RETENTION_HOURS` : conservation des jobs avant purge auto, en heures (défaut `24`, `0`=désactivé)
+- `ANONYFILES_JOB_RETENTION_HOURS` : conservation des jobs avant purge auto, en heures (défaut `1`, `0`=désactivé)
 - `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES` : intervalle de balayage de purge (défaut `60`)
 - `ANONYFILES_CORS_ORIGINS` : origines autorisées CORS (séparées par des virgules)
 - `ANONYFILES_API_KEY` : clé API optionnelle. Si définie, les endpoints de
