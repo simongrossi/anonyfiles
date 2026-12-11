@@ -19,6 +19,9 @@ services:
       - HOST=0.0.0.0
       - PYTHONPATH=/app
       - ANONYFILES_CONFIG_PATH=/app/anonyfiles_core/config/config.yaml
+      # L'API n'est joignable que par nginx sur le réseau Docker interne :
+      # on peut donc faire confiance à son en-tête X-Forwarded-For.
+      - FORWARDED_ALLOW_IPS=*
 
   # Service Frontend & Reverse Proxy (Nginx)
   web:

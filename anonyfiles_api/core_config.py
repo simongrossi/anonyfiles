@@ -57,8 +57,8 @@ DEFAULT_RATE_LIMIT = "100/minute"
 DEFAULT_MAX_UPLOAD_MB = 100
 # Rétention des jobs : les répertoires de jobs contiennent le fichier original
 # et le mapping (clé de dé-anonymisation). On les purge passé ce délai.
-DEFAULT_JOB_RETENTION_HOURS = 24
-DEFAULT_PURGE_INTERVAL_MINUTES = 60
+DEFAULT_JOB_RETENTION_HOURS = 1
+DEFAULT_PURGE_INTERVAL_MINUTES = 15
 DEFAULT_JOB_WORKER_COUNT = 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 1800
 DEFAULT_JOB_RETRY_ATTEMPTS = 0

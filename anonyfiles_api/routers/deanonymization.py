@@ -396,7 +396,7 @@ async def deanonymize_file_endpoint(
 
 
 @router.get("/deanonymize_status/{job_id}", tags=["Désanonymisation"])
-async def get_deanonymize_status(job_id: str):
+async def get_deanonymize_status(job_id: uuid.UUID):
     """Return the status and results for a deanonymization job.
 
     Args:
@@ -406,6 +406,7 @@ async def get_deanonymize_status(job_id: str):
         A JSON payload describing the job state and, if available, the restored
         text and report.
     """
+    job_id = str(job_id)
     set_job_id(job_id)
     current_job = Job(job_id)
 
