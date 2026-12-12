@@ -8,8 +8,10 @@ from typing import Any
 from docx import Document
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 from .base_processor import BaseProcessor
+from .docx_sanitizer import clear_document_properties, sanitize_hidden_content
 from .type_defs import TextBlocks
 
 logger = logging.getLogger(__name__)
@@ -32,11 +34,17 @@ class DocxProcessor(BaseProcessor):
     def _open_document(path: Path) -> Any:
         """Ouvre un document .docx en remontant une erreur claire si illisible."""
         try:
-            return Document(str(path))
+            doc = Document(str(path))
         except Exception as exc:
             raise ValueError(
                 f"Fichier .docx illisible ou corrompu: {Path(path).name} ({exc})"
             ) from exc
+        # Révisions acceptées et commentaires retirés AVANT l'extraction : le
+        # texte des révisions n'est pas visible via Paragraph.text et ne
+        # serait donc jamais anonymisé. Extraction et reconstruction passent
+        # toutes deux par ici, ce qui garde les paragraphes alignés.
+        sanitize_hidden_content(doc)
+        return doc
 
     def _iter_block_items(self, parent_elt: Any) -> Iterator[Any]:
         """
@@ -182,7 +190,10 @@ class DocxProcessor(BaseProcessor):
 
             # Logique de conservation des styles (Run distribution)
             # On essaie de répartir le nouveau texte dans les runs existants
-            runs = p.runs
+            # Mêmes runs que ceux qui composent Paragraph.text : les runs
+            # directs ET ceux des liens hypertexte. Avec p.runs seuls, le texte
+            # d'un lien (souvent un nom ou un e-mail) restait en clair.
+            runs = [Run(r, p) for r in p._p.xpath("./w:r | ./w:hyperlink/w:r")]
             if not runs:
                 if new_text:
                     p.add_run(new_text)
@@ -237,4 +248,5 @@ class DocxProcessor(BaseProcessor):
         if not output_dir.exists():
             output_dir.mkdir(parents=True, exist_ok=True)
 
+        clear_document_properties(doc)
         doc.save(output_path)

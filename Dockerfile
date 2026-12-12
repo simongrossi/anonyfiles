@@ -50,4 +50,7 @@ USER anonyfiles
 EXPOSE 8000
 
 # Utilisation directe du chemin venv
-CMD ["uvicorn", "anonyfiles_api.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# En mode direct, Uvicorn garde l'adresse de la connexion. Un déploiement
+# derrière un proxy renseigne son adresse dans FORWARDED_ALLOW_IPS.
+ENV FORWARDED_ALLOW_IPS=""
+CMD ["uvicorn", "anonyfiles_api.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

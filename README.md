@@ -404,9 +404,13 @@ Environment=ANONYFILES_DEFAULTS_FILE=/etc/anonyfiles/paths.toml
 ## 📝 Format des logs CLI
 
 Chaque entrée du fichier `cli_audit_log.jsonl` est une ligne JSON.
-En plus des champs existants (`timestamp`, `success`, `error`, etc.),
-les erreurs enregistrent désormais le `command` exécuté et les `arguments`
-passés à la CLI lorsque ces informations sont disponibles.
+Les nouvelles entrées contiennent un horodatage, le résultat de l’opération et
+un code d’erreur fixe en cas d’échec. La commande, l’identifiant technique et les
+comptages par catégorie sont enregistrés pour les opérations d’anonymisation et
+de désanonymisation. Les catégories personnalisées sont regroupées sous `AUTRE`.
+Les chemins, arguments, messages détaillés et traces restent hors de ce journal.
+Les anciennes entrées sous `~/.anonyfiles/logs` peuvent contenir ces données.
+Examinez-les selon votre politique de conservation avant de partager les journaux.
 
 ## 📖 Documentation détaillée
 
@@ -481,8 +485,8 @@ définir (par exemple dans `/etc/default/anonyfiles-api`) :
 - `ANONYFILES_PORT` : port d'écoute de l'API (ex. `8000`)
 - `ANONYFILES_JOBS_DIR` : répertoire des jobs (défaut `jobs`)
 - `ANONYFILES_MAX_UPLOAD_SIZE_MB` : taille max d'un fichier téléversé en Mio (défaut `100`)
-- `ANONYFILES_JOB_RETENTION_HOURS` : durée de conservation des jobs avant purge automatique, en heures (défaut `24`, `0` pour désactiver)
-- `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES` : intervalle entre deux balayages de purge (défaut `60`)
+- `ANONYFILES_JOB_RETENTION_HOURS` : durée de conservation des jobs avant purge automatique, en heures (défaut `1`, `0` pour désactiver ; balayage toutes les 15 min via `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES`)
+- `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES` : intervalle entre deux balayages de purge (défaut `15`)
 - `ANONYFILES_CORS_ORIGINS` : domaines autorisés pour les requêtes API (ex: `https://mon-domaine.com,http://localhost:3000`)
 - `ANONYFILES_API_KEY` : clé API optionnelle. Si elle est définie, les endpoints
   de traitement exigent `X-API-Key: <clé>` ou `Authorization: Bearer <clé>`.

@@ -174,6 +174,11 @@ class JobQueue:
         logger.info("Annulation demandée pour la tâche %s.", job_id)
         return True
 
+    async def active_job_ids(self) -> set[str]:
+        """Return a consistent snapshot of queued and running job IDs."""
+        async with self._lock:
+            return self._pending.keys() | self._running.keys()
+
     async def stats(self) -> dict[str, int]:
         async with self._lock:
             return {

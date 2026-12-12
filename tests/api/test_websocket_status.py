@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from anonyfiles_api import core_config
 from anonyfiles_api.job_utils import Job
@@ -86,3 +87,15 @@ def test_websocket_reports_status_progress(tmp_path):
                 }
     finally:
         core_config.JOBS_DIR = original_jobs_dir
+
+
+def test_websocket_requires_a_uuid_job_id():
+    from anonyfiles_api.api import app
+
+    client = TestClient(app)
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        client.websocket_connect("/ws/not-a-uuid"),
+    ):
+        pytest.fail("Une connexion avec un identifiant non UUID a été acceptée")
+    assert error.value.code == 1008

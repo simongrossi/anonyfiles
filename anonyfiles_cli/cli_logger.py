@@ -1,14 +1,16 @@
 # anonyfiles_cli/cli_logger.py
 
-import contextlib
 import datetime
 import json
 import logging
-import traceback
 from pathlib import Path
-from typing import Any
 
-import typer
+from .exceptions import (
+    AnonyfilesError,
+    ConfigurationError,
+    FileIOError,
+    ProcessingError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +55,7 @@ class CLIUsageLogger:
         """Append a run entry to today's audit log.
 
         Args:
-            info (dict): Arbitrary metadata describing the executed command.
+            info (dict): Sanitized metadata describing the executed command.
         """
         entry = {
             "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -71,41 +73,19 @@ class CLIUsageLogger:
             logger.error("[CLIUsageLogger] Erreur d’écriture log: %s", e)
 
     @classmethod
-    def log_error(
-        cls,
-        context: str,
-        exc: Exception,
-        *,
-        command: str | None = None,
-        args: dict[str, Any] | None = None,
-    ):
-        """Record an error entry in the audit log."""
-        entry: dict[str, Any] = {
-            "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
-            "error": str(exc),
-            "traceback": traceback.format_exc(),
-            "context": context,
-        }
-        if command is not None:
-            entry["command"] = command
-        if args is not None:
-            entry["arguments"] = args
-        elif cls.VERBOSE:
-            with contextlib.suppress(Exception):
-                # Tentative de récupération du contexte Typer si disponible
-                ctx = typer.get_current_context()
-                entry["command"] = ctx.command_path
-                entry["arguments"] = ctx.params
-
-        log_path = cls.get_log_path()
-        if not log_path:
-            return
-
-        try:
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        except Exception as e:
-            logger.error("[CLIUsageLogger] Erreur d’écriture log d’erreur: %s", e)
+    def log_error(cls, exc: Exception) -> None:
+        """Record a fixed error code without retaining exception data."""
+        if isinstance(exc, ConfigurationError):
+            code = "configuration_error"
+        elif isinstance(exc, (FileIOError, OSError)):
+            code = "file_error"
+        elif isinstance(exc, ProcessingError):
+            code = "processing_error"
+        elif isinstance(exc, AnonyfilesError):
+            code = "command_error"
+        else:
+            code = "unexpected_error"
+        cls.log_run({"success": False, "error_code": code})
 
     @classmethod
     def get_last_runs(cls, n=10):

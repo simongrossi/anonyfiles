@@ -6,6 +6,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) et la ge
 
 ---
 
+## [Non publié]
+
+### Sécurité / confidentialité
+- **Journal d’audit persistant.** Les nouvelles entrées de `cli_audit_log.jsonl` contiennent des comptages, des identifiants techniques et des codes d’erreur fixes. Les entités, chemins, arguments, messages bruts et traces sont exclus. Les anciennes entrées peuvent encore contenir ces données.
+- **Révisions, commentaires, texte des liens et propriétés Word.** Dans les parties Word prises en charge (corps, tableaux, zones de texte, en-têtes et pieds de page), le texte inséré est intégré avant l’extraction et les lignes supprimées sont retirées. Les suppressions de ligne avec fusion verticale et certaines révisions de cellules entraînent un refus explicite. Les commentaires sont retirés et les propriétés prises en charge sont vidées.
+- **Caviardages existants et contenus annexes des PDF.** Les caviardages en attente sont appliqués avant l’extraction et l’export. Le nettoyage efface les métadonnées et le XMP, retire les annotations et pièces jointes, et applique les remplacements connus aux titres des signets.
+- **Rétention plus courte par défaut** : `ANONYFILES_JOB_RETENTION_HOURS` passe de 24 à 1, balayage toutes les 15 min au lieu de 60.
+- **Identifiants de tâche** : `/deanonymize_status/{job_id}` et `/ws/{job_id}` n'acceptent plus que des UUID, comme les autres routes.
+
+### Corrigé
+- **Envoi de fichiers via nginx (Docker).** Le corps multipart accepte jusqu’à 201 Mio. L’API limite chaque fichier à 100 Mio, ce qui laisse la place au document, à la table de correspondance et à l’enveloppe multipart.
+- **Limite de débit derrière nginx.** nginx reconstruit l’adresse transmise à l’API et Uvicorn fait confiance à la seule adresse du proxy dans Docker Compose.
+
 ## [1.6.2] – 2026-10-02
 
 ### Corrigé

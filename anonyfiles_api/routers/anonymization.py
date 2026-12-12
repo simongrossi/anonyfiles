@@ -226,33 +226,21 @@ async def _execute_engine_anonymization_async(
 def _process_engine_result(
     current_job: Job,
     engine_result: dict[str, Any],
-    input_path: Path,
-    output_path: Path,
-    mapping_output_path: Path,
-    log_entities_path: Path,
 ) -> None:
     """Persist engine results and log the final status.
 
     Args:
         current_job: Job instance being processed.
         engine_result: Result dictionary returned by the engine.
-        input_path: Path of the original uploaded file.
-        output_path: Path to the anonymized output file.
-        mapping_output_path: Path to the mapping CSV file.
-        log_entities_path: Path to the entity log file.
     """
 
     engine_status_reported = engine_result.get("status")
     engine_error_message = engine_result.get("error")
 
     final_status_for_log_event: str
-    final_error_for_log_event: str | None = None
-
     if engine_status_reported == "success":
         write_ok = current_job.set_status_as_finished_sync(engine_result)
         final_status_for_log_event = "success" if write_ok else "error"
-        if not write_ok:
-            final_error_for_log_event = f"Tâche {current_job.job_id}: Échec de l'écriture du statut 'finished'/journal d'audit après l'exécution réussie du moteur."
     else:
         error_msg_to_set = (
             engine_error_message
@@ -262,24 +250,21 @@ def _process_engine_result(
             error_msg_to_set, final_status_category="engine_error"
         )
         final_status_for_log_event = "error"
-        final_error_for_log_event = error_msg_to_set
 
     logger.info(
-        f"Tâche {current_job.job_id}: Moteur terminé. Statut pour journal d'événement: {final_status_for_log_event}, Erreur pour journal d'événement: {final_error_for_log_event}"
+        "Tâche %s: Moteur terminé (statut %s).",
+        current_job.job_id,
+        final_status_for_log_event,
     )
 
     log_run_event(
         logger=CLIUsageLogger,
         run_id=current_job.job_id,
-        input_file=str(input_path),
-        output_file=str(output_path),
-        mapping_file=str(mapping_output_path),
-        log_entities_file=str(log_entities_path),
         entities_detected=engine_result.get("entities_detected", []),
         total_replacements=engine_result.get("total_replacements", 0),
         audit_log=engine_result.get("audit_log", []),
         status=final_status_for_log_event,
-        error=final_error_for_log_event,
+        command="anonymize",
     )
 
 
@@ -287,10 +272,6 @@ def _handle_job_error(
     current_job: Job,
     e: Exception,
     error_context: str,
-    input_path: Path,
-    output_path: Path | None = None,
-    mapping_output_path: Path | None = None,
-    log_entities_path: Path | None = None,
 ) -> None:
     """Log an error and update the job status accordingly.
 
@@ -298,10 +279,6 @@ def _handle_job_error(
         current_job: Job instance concerned by the error.
         e: The exception that was raised.
         error_context: Contextual information about where the error happened.
-        input_path: Path to the original input file.
-        output_path: Optional path to the produced output file.
-        mapping_output_path: Optional path to the mapping CSV.
-        log_entities_path: Optional path to the entity log file.
     """
 
     logger.error("Tâche %s: %s - %s", current_job.job_id, error_context, e)
@@ -320,21 +297,11 @@ def _handle_job_error(
     log_run_event(
         logger=CLIUsageLogger,
         run_id=current_job.job_id,
-        input_file=str(input_path),
-        output_file=str(output_path) if output_path else "",
-        mapping_file=str(mapping_output_path) if mapping_output_path else "",
-        log_entities_file=str(log_entities_path) if log_entities_path else "",
         entities_detected=[],
         total_replacements=0,
-        audit_log=[
-            {
-                "error_context": error_context,
-                "original_exception": str(e),
-                "reported_error": error_message,
-            }
-        ],
+        audit_log=None,
         status="error",
-        error=error_message,
+        command="anonymize",
     )
 
 
@@ -360,9 +327,6 @@ def run_anonymization_job_sync(
 
     set_job_id(job_id)
     current_job = Job(job_id)
-    output_path: Path | None = None
-    mapping_output_path: Path | None = None
-    log_entities_path: Path | None = None
 
     if passed_base_config is None or not passed_base_config:
         logger.error(
@@ -377,7 +341,6 @@ def run_anonymization_job_sync(
                 current_job,
                 e_conf,
                 "Erreur configuration de base (tâche de fond)",
-                input_path,
             )
         return
 
@@ -434,40 +397,24 @@ def run_anonymization_job_sync(
         _process_engine_result(
             current_job,
             engine_result,
-            input_path,
-            output_path,
-            mapping_output_path,
-            log_entities_path,
         )
     except FileNotFoundError as e_fnf:
         _handle_job_error(
             current_job,
             e_fnf,
             "Fichier non trouvé",
-            input_path,
-            output_path,
-            mapping_output_path,
-            log_entities_path,
         )
     except PermissionError as e_perm:
         _handle_job_error(
             current_job,
             e_perm,
             "Erreur de permission",
-            input_path,
-            output_path,
-            mapping_output_path,
-            log_entities_path,
         )
     except Exception as e:
         _handle_job_error(
             current_job,
             e,
             "Erreur inattendue pendant l'exécution de la tâche",
-            input_path,
-            output_path,
-            mapping_output_path,
-            log_entities_path,
         )
     finally:
         logger.info(

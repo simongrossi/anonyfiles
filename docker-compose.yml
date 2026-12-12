@@ -7,10 +7,11 @@ services:
     # Une anonymisation peut faire un pic mémoire ; si le conteneur est tué
     # (OOM, exit 137) il redémarre seul au lieu de laisser un 502 persistant.
     restart: unless-stopped
-    # SÉCURITÉ : Port 8000 retiré pour ne pas exposer l'API directement sur Internet.
-    # Elle n'est accessible que par le service 'web' via le réseau interne Docker.
+    # L'API est joignable sur le réseau Compose, sans publication sur l'hôte.
     expose:
       - "8000"
+    networks:
+      - anonyfiles
     volumes:
       # Exception indispensable : le dossier jobs doit rester inscriptible
       - ./jobs:/app/jobs
@@ -19,6 +20,8 @@ services:
       - HOST=0.0.0.0
       - PYTHONPATH=/app
       - ANONYFILES_CONFIG_PATH=/app/anonyfiles_core/config/config.yaml
+      # Seule l'adresse du conteneur nginx est autorisée à relayer l'IP cliente.
+      - FORWARDED_ALLOW_IPS=${ANONYFILES_DOCKER_WEB_IP:-172.30.251.6}
 
   # Service Frontend & Reverse Proxy (Nginx)
   web:
@@ -28,5 +31,15 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:80" # Accessible only from the host reverse proxy
+    networks:
+      anonyfiles:
+        ipv4_address: ${ANONYFILES_DOCKER_WEB_IP:-172.30.251.6}
     depends_on:
       - api
+
+networks:
+  anonyfiles:
+    ipam:
+      config:
+        - subnet: ${ANONYFILES_DOCKER_SUBNET:-172.30.251.0/29}
+          gateway: ${ANONYFILES_DOCKER_GATEWAY:-172.30.251.1}

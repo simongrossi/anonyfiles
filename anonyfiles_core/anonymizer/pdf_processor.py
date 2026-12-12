@@ -21,6 +21,7 @@ class PdfProcessor(BaseProcessor):
         try:
             blocks: TextBlocks = []
             for page in doc:
+                page, _ = self._apply_source_redactions(doc, page)
                 text = page.get_text("text")
                 blocks.append(text)
             return blocks
@@ -94,6 +95,7 @@ class PdfProcessor(BaseProcessor):
         doc = fitz.open(original_input_path)
         try:
             for page_num, page in enumerate(doc):
+                page, _ = self._apply_source_redactions(doc, page)
                 page_pairs = self._replacement_pairs_for_page(
                     page_num, entities_per_block_with_offsets, replacement_map
                 )
@@ -115,10 +117,31 @@ class PdfProcessor(BaseProcessor):
                         redacted_areas.append(rect)
                 if redacted_areas:
                     page.apply_redactions()
+            self._strip_hidden_content(doc, replacement_map)
             self._assert_no_sensitive_text_remains(doc, replacement_map)
             doc.save(output_path, garbage=4, deflate=True, clean=True)
         finally:
             doc.close()
+
+    def _apply_source_redactions(
+        self, doc: fitz.Document, page: fitz.Page
+    ) -> tuple[fitz.Page, bool]:
+        """Applique les caviardages déjà présents avant de lire ou modifier la page."""
+        annotation_types = (fitz.PDF_ANNOT_REDACT,)
+        if not any(page.annots(types=annotation_types)):
+            return page, False
+
+        error = (
+            f"Impossible d'appliquer le caviardage existant (page {page.number + 1})."
+        )
+        if not page.apply_redactions(
+            graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED
+        ):
+            raise ValueError(error)
+        page = doc.reload_page(page)
+        if any(page.annots(types=annotation_types)):
+            raise ValueError(error)
+        return page, True
 
     def _replacement_pairs_for_page(
         self,
@@ -150,6 +173,42 @@ class PdfProcessor(BaseProcessor):
     def _replacement_font_size(self, rect: fitz.Rect) -> float:
         return max(4.0, min(11.0, rect.height * 0.7))
 
+    def _strip_hidden_content(
+        self, doc: fitz.Document, replacement_map: ReplacementMap
+    ) -> None:
+        """Retire ce qui peut contenir des données hors du texte des pages.
+
+        * métadonnées (auteur, titre, sujet, mots-clés…) et métadonnées XMP ;
+        * annotations restantes (notes, commentaires de relecture, surlignages
+          avec leur auteur) — les liens et champs de formulaire ne sont pas
+          des annotations au sens de PyMuPDF et sont conservés ;
+        * fichiers joints ;
+        * titres des signets, passés au même remplacement que le texte.
+        """
+        doc.set_metadata({})
+        doc.del_xml_metadata()
+
+        for page in doc:
+            annot = page.first_annot
+            while annot:
+                annot = page.delete_annot(annot)
+
+        for name in list(doc.embfile_names()):
+            doc.embfile_del(name)
+
+        toc = doc.get_toc(simple=True)
+        if toc:
+            ordered = sorted(
+                replacement_map.items(), key=lambda item: len(item[0]), reverse=True
+            )
+            for entry in toc:
+                title = entry[1]
+                for original_text, replacement_text in ordered:
+                    if original_text:
+                        title = title.replace(original_text, replacement_text)
+                entry[1] = title
+            doc.set_toc(toc)
+
     def _assert_no_sensitive_text_remains(
         self, doc: fitz.Document, replacement_map: ReplacementMap
     ) -> None:
@@ -178,13 +237,28 @@ class PdfProcessor(BaseProcessor):
         new_doc = fitz.open()
         try:
             for page_num, original_page in enumerate(original_doc):
+                original_page, source_redacted = self._apply_source_redactions(
+                    original_doc, original_page
+                )
                 rect = original_page.rect
-                new_page = new_doc.new_page(width=rect.width, height=rect.height)
                 text = ""
                 if page_num < len(final_processed_blocks):
                     text = final_processed_blocks[page_num]
+                # Sans mapping, le bloc d'une page caviardée doit provenir
+                # de l'extraction effectuée après le caviardage.
+                if (
+                    source_redacted
+                    and text.strip()
+                    and text != original_page.get_text("text")
+                ):
+                    raise ValueError(
+                        "Le texte fourni ne correspond pas à la page caviardée "
+                        f"(page {page_num + 1})."
+                    )
+                new_page = new_doc.new_page(width=rect.width, height=rect.height)
                 new_page.insert_textbox(rect, text)
-            new_doc.save(output_path)
+            self._strip_hidden_content(new_doc, {})
+            new_doc.save(output_path, garbage=4, deflate=True, clean=True)
         finally:
             new_doc.close()
             original_doc.close()
