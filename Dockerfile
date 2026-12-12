@@ -50,4 +50,9 @@ USER anonyfiles
 EXPOSE 8000
 
 # Utilisation directe du chemin venv
-CMD ["uvicorn", "anonyfiles_api.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers : l'adresse du client est lue dans X-Forwarded-For, sinon la
+# limite de débit (100 req/min) s'applique à l'IP de nginx, donc à tous les
+# utilisateurs à la fois. Les proxys de confiance sont fixés par la variable
+# FORWARDED_ALLOW_IPS (127.0.0.1 par défaut ; docker-compose l'élargit au
+# réseau interne, où seul nginx peut joindre l'API).
+CMD ["uvicorn", "anonyfiles_api.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
