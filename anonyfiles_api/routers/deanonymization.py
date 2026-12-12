@@ -172,10 +172,6 @@ def run_deanonymization_job_sync(
         log_run_event(
             logger=CLIUsageLogger,
             run_id=job_id,
-            input_file=str(input_path),
-            output_file=str(output_path),
-            mapping_file=str(mapping_path),
-            log_entities_file="",
             entities_detected=report_data_serializable.get(
                 "distinct_codes_in_text_list", []
             ),
@@ -186,7 +182,7 @@ def run_deanonymization_job_sync(
                 "warnings_generated_during_deanonymization", []
             ),
             status="success",
-            error=None,
+            command="deanonymize",
         )
         logger.info(
             f"[{job_id}] Désanonymisation terminée avec succès pour {input_path.name}"
@@ -213,23 +209,11 @@ def run_deanonymization_job_sync(
         log_run_event(
             logger=CLIUsageLogger,
             run_id=job_id,
-            input_file=(
-                str(input_path)
-                if input_path and input_path.exists()
-                else "Non défini/Non trouvé"
-            ),
-            output_file="",
-            mapping_file=(
-                str(mapping_path)
-                if mapping_path and mapping_path.exists()
-                else "Non défini/Non trouvé"
-            ),
-            log_entities_file="",
             entities_detected=[],
             total_replacements=0,
-            audit_log=[f"Erreur système: {error_msg}"],
+            audit_log=None,
             status="error",
-            error=error_msg,
+            command="deanonymize",
         )
     finally:
         set_job_id(None)

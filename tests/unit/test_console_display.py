@@ -6,7 +6,7 @@ from anonyfiles_cli.ui.console_display import ConsoleDisplay
 
 class DummyLogger:
     @staticmethod
-    def log_error(context, exc, *, command=None, args=None):
+    def log_error(exc):
         pass
 
 

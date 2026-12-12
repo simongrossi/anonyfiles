@@ -1,11 +1,9 @@
 # anonyfiles_cli/ui/console_display.py
 
-import contextlib
 import traceback
 from pathlib import Path
 from typing import Any
 
-import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -100,12 +98,7 @@ class ConsoleDisplay:
         """
         from ..cli_logger import CLIUsageLogger
 
-        command_name = None
-        params = None
-        with contextlib.suppress(Exception):
-            ctx = typer.get_current_context()
-            command_name = ctx.command_path
-            params = ctx.params
+        CLIUsageLogger.log_error(error)
 
         if isinstance(error, ConfigurationError):
             if "spaCy model" in str(error) and "Install manualy" in str(error):
@@ -122,24 +115,14 @@ class ConsoleDisplay:
                     f"⚙️  [yellow]Erreur de configuration:[/yellow] {error}"
                 )
 
-            CLIUsageLogger.log_error(context, error, command=command_name, args=params)
         elif isinstance(error, FileIOError):
             self.console.print(f"📂 [red]Erreur fichier:[/red] {error}")
-            CLIUsageLogger.log_error(context, error, command=command_name, args=params)
         elif isinstance(error, ProcessingError):
             self.console.print(f"⚠️  [red]Erreur de traitement:[/red] {error}")
-            CLIUsageLogger.log_error(context, error, command=command_name, args=params)
         elif isinstance(error, AnonyfilesError):
             self.console.print(f"❌ [red]Erreur :[/red] {error}")
-            CLIUsageLogger.log_error(context, error, command=command_name, args=params)
         else:
             self.console.print(f"❌ [red]Erreur inattendue:[/red] {error}")
             self.console.print(f"[red]Contexte de l'erreur: {context}[/red]")
-            CLIUsageLogger.log_error(
-                f"{context}_unexpected_error",
-                error,
-                command=command_name,
-                args=params,
-            )
             self.console.print("[red]Veuillez signaler ce bug si cela persiste.[/red]")
             self.console.print(traceback.format_exc(), style="dim red")

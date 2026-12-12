@@ -7,14 +7,31 @@ Utilisable aussi bien dans le CLI que l'API pour garantir une structure de log c
 CONFIDENTIALITÉ : ce journal est persistant (``~/.anonyfiles/logs``) et n'est
 pas couvert par la purge des jobs. Il ne doit donc contenir AUCUNE valeur
 détectée en clair (noms, e-mails…) ni aucune paire original → remplacement,
-qui reconstituerait la table de correspondance. Seuls des comptages par type
-sont journalisés.
+qui reconstituerait la table de correspondance. Les chemins, les arguments
+et le détail des erreurs restent hors de ce journal.
 """
 
+import re
 from collections import Counter
+from contextlib import suppress
 from typing import Any
+from uuid import UUID
 
 UNLABELED_ENTITY_KEY = "SANS_TYPE"
+_BUILTIN_LABELS = {
+    "ADDRESS",
+    "DATE",
+    "EMAIL",
+    "IBAN",
+    "LOC",
+    "MISC",
+    "ORG",
+    "PER",
+    "PHONE",
+}
+_RULE_TYPES = {"custom_regex", "custom_text"} | {
+    f"spacy_{label}" for label in _BUILTIN_LABELS
+}
 
 
 def summarize_entities(entities_detected: list | None) -> dict[str, int]:
@@ -26,7 +43,8 @@ def summarize_entities(entities_detected: list | None) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for entity in entities_detected or []:
         if isinstance(entity, (tuple, list)) and len(entity) >= 2:
-            counts[str(entity[1])] += 1
+            label = str(entity[1])
+            counts[label if label in _BUILTIN_LABELS else "AUTRE"] += 1
         else:
             counts[UNLABELED_ENTITY_KEY] += 1
     return dict(sorted(counts.items()))
@@ -43,6 +61,8 @@ def summarize_audit_log(audit_log: list | None) -> dict[str, int]:
         if not isinstance(entry, dict):
             continue
         rule_type = str(entry.get("type") or UNLABELED_ENTITY_KEY)
+        if rule_type not in _RULE_TYPES and rule_type != UNLABELED_ENTITY_KEY:
+            rule_type = "AUTRE"
         try:
             counts[rule_type] += int(entry.get("count", 0) or 0)
         except (TypeError, ValueError):
@@ -53,51 +73,28 @@ def summarize_audit_log(audit_log: list | None) -> dict[str, int]:
 def log_run_event(
     logger: Any,
     run_id: str,
-    input_file: str,
-    output_file: str,
-    mapping_file: str,
-    log_entities_file: str,
     entities_detected: list | None,
     total_replacements: int,
     audit_log: list | None,
     status: str,
-    error: str | None = None,
-    command: str | None = None,
-    args: dict[str, Any] | None = None,
+    command: str,
 ) -> None:
-    """
-    Log une session (run) d'anonymisation/désanonymisation de façon centralisée et cohérente.
-
-    Les entités et le journal d'audit sont réduits à des comptages par type
-    avant écriture (voir l'en-tête du module).
-
-    :param logger: Instance de logger (ex : CLIUsageLogger ou autre)
-    :param run_id: Identifiant de session (timestamp ou UUID)
-    :param input_file: Chemin du fichier source
-    :param output_file: Chemin du fichier anonymisé/restauré
-    :param mapping_file: Chemin du mapping utilisé/généré
-    :param log_entities_file: Chemin du log des entités détectées
-    :param entities_detected: Liste des entités détectées
-    :param total_replacements: Nombre total de remplacements effectués
-    :param audit_log: Log détaillé des règles appliquées (audit)
-    :param status: Statut de l'opération ("success", "error", etc.)
-    :param error: Message d'erreur éventuel
-    """
+    """Journalise les comptages et le résultat d'une opération."""
     entities_by_type = summarize_entities(entities_detected)
-    logger.log_run(
-        {
-            "timestamp": run_id,
-            "input_file": str(input_file),
-            "output_file": str(output_file),
-            "mapping_file": str(mapping_file),
-            "log_entities_file": str(log_entities_file),
-            "entities_detected_count": sum(entities_by_type.values()),
-            "entities_by_type": entities_by_type,
-            "total_replacements": total_replacements,
-            "replacements_by_rule_type": summarize_audit_log(audit_log),
-            "success": status == "success",
-            "error": error,
-            "command": command,
-            "arguments": args or {},
-        }
-    )
+    success = status in {"success", "success_with_warnings"}
+    entry: dict[str, Any] = {
+        "entities_detected_count": sum(entities_by_type.values()),
+        "entities_by_type": entities_by_type,
+        "total_replacements": int(total_replacements),
+        "replacements_by_rule_type": summarize_audit_log(audit_log),
+        "success": success,
+        "error_code": None if success else "processing_error",
+    }
+    if command in {"anonymize", "deanonymize"}:
+        entry["command"] = command
+    if re.fullmatch(r"[0-9]{8}-[0-9]{6}", run_id):
+        entry["run_id"] = run_id
+    else:
+        with suppress(ValueError):
+            entry["run_id"] = str(UUID(run_id))
+    logger.log_run(entry)

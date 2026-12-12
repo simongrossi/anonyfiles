@@ -169,27 +169,11 @@ class AnonymizeHandler:
             log_run_event(
                 logger=CLIUsageLogger,
                 run_id=run_id,
-                input_file=str(input_file),
-                output_file=(
-                    str(paths.get("output_file"))
-                    if paths.get("output_file") and not dry_run
-                    else "DRY_RUN_NO_OUTPUT"
-                ),
-                mapping_file=(
-                    str(paths.get("mapping_file"))
-                    if paths.get("mapping_file") and not dry_run
-                    else "DRY_RUN_NO_MAPPING"
-                ),
-                log_entities_file=(
-                    str(paths.get("log_entities_file"))
-                    if paths.get("log_entities_file") and not dry_run
-                    else "DRY_RUN_NO_LOG"
-                ),
                 entities_detected=result.get("entities_detected", []),
                 total_replacements=result.get("total_replacements", 0),
                 audit_log=result.get("audit_log", []),
                 status=result.get("status", "unknown"),
-                error=result.get("error"),
+                command="anonymize",
             )
             if not dry_run and bundle_output:
                 from anonyfiles_core.anonymizer.bundle_handler import create_bundle

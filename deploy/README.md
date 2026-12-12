@@ -14,6 +14,11 @@ docker build -t anonyfiles .
 docker run -p 8000:8000 anonyfiles
 ```
 
+L'image API utilise par défaut l'adresse de la connexion pour la limite de
+débit. Si elle est derrière un proxy, configurez `FORWARDED_ALLOW_IPS` avec
+l'adresse de ce proxy et faites-lui écrire `X-Forwarded-For` à partir de
+l'adresse du client qu'il a reçue sur la connexion.
+
 Pour certains hébergeurs (Heroku, Scalingo...), le `Procfile` fournit la commande de démarrage :
 
 ```procfile
@@ -21,6 +26,45 @@ web: uvicorn anonyfiles_api.api:app --host 0.0.0.0 --port ${PORT:-8000}
 ```
 
 Cette commande nécessite que la variable d'environnement `PORT` soit définie par la plateforme (Railway le fait automatiquement). À défaut, Uvicorn démarrera sur le port `8000`.
+
+## Docker Compose et proxy hôte
+
+Compose publie nginx sur `127.0.0.1:3000`. Uvicorn accepte l'adresse transmise
+par le seul conteneur web, sur `172.30.251.6` par défaut. Si ce réseau entre
+en conflit avec votre infrastructure, définissez `ANONYFILES_DOCKER_SUBNET`,
+`ANONYFILES_DOCKER_GATEWAY` et `ANONYFILES_DOCKER_WEB_IP` dans le `.env` de
+Compose. Choisissez une adresse web dans le sous-réseau et gardez les
+adresses basses disponibles pour l'allocation de l'API.
+
+Pour que les clients d'un proxy TLS sur l'hôte aient chacun leur quota,
+configurez le proxy hôte pour qu'il écrive `X-Forwarded-For` avec l'adresse
+de la connexion cliente. Avec nginx sur l'hôte, ajoutez cette directive à
+la `location` qui relaie vers `http://127.0.0.1:3000`.
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+client_max_body_size 201m;
+```
+
+Montez ensuite un fichier avec ces directives dans le conteneur web, sous
+`/etc/nginx/anonyfiles/real-ip/host.conf`, via un volume en lecture seule.
+Utilisez l'adresse exacte sous laquelle nginx voit le proxy hôte, par
+exemple la passerelle du réseau Compose sur Docker Engine Linux.
+
+```nginx
+set_real_ip_from 172.30.251.1;
+real_ip_header X-Forwarded-For;
+```
+
+Gardez le port `3000` lié à la boucle locale et réservez l'accès à l'hôte aux
+processus de confiance. Tout processus de l'hôte qui peut atteindre nginx
+par l'adresse déclarée entre dans ce périmètre. En accès direct, laissez le
+fichier facultatif absent pour que nginx construise l'en-tête à partir du
+pair TCP.
+
+La limite nginx de 201 Mio concerne le corps de la requête. L'API conserve
+sa limite de 100 Mio par fichier par défaut, ce qui permet d'envoyer le
+document et son CSV de désanonymisation dans la même requête.
 
 ## 🛠️ Service systemd
 
@@ -41,7 +85,7 @@ Les variables d'environnement à définir (dans `/etc/default/anonyfiles-api` pa
 - `ANONYFILES_JOBS_DIR` : répertoire des jobs (défaut `jobs`)
 - `ANONYFILES_MAX_UPLOAD_SIZE_MB` : taille max d'un fichier téléversé en Mio (défaut `100`)
 - `ANONYFILES_JOB_RETENTION_HOURS` : conservation des jobs avant purge auto, en heures (défaut `1`, `0`=désactivé)
-- `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES` : intervalle de balayage de purge (défaut `60`)
+- `ANONYFILES_JOB_PURGE_INTERVAL_MINUTES` : intervalle de balayage de purge (défaut `15`)
 - `ANONYFILES_CORS_ORIGINS` : origines autorisées CORS (séparées par des virgules)
 - `ANONYFILES_API_KEY` : clé API optionnelle. Si définie, les endpoints de
   traitement exigent `X-API-Key: <clé>` ou `Authorization: Bearer <clé>`.

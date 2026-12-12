@@ -92,15 +92,11 @@ class DeanonymizeHandler:
                 log_run_event(
                     logger=CLIUsageLogger,
                     run_id=run_id,
-                    input_file=str(input_file),
-                    output_file="N/A",
-                    mapping_file=str(mapping_csv),
-                    log_entities_file="",
                     entities_detected=[],
                     total_replacements=0,
-                    audit_log=[warning_message],
+                    audit_log=None,
                     status="error",
-                    error=warning_message,
+                    command="deanonymize",
                 )
                 return False
 
@@ -182,14 +178,6 @@ class DeanonymizeHandler:
             log_run_event(
                 logger=CLIUsageLogger,
                 run_id=run_id,  # Utilisez l'ID généré au début
-                input_file=str(input_file),
-                output_file=(
-                    str(output_path)
-                    if output_path and not dry_run
-                    else "DRY_RUN_NO_OUTPUT"
-                ),
-                mapping_file=str(mapping_csv),
-                log_entities_file="",
                 entities_detected=report_data.get("distinct_codes_in_text_list", []),
                 total_replacements=report_data.get("replacements_successful_count", 0),
                 audit_log=report_data.get(
@@ -200,7 +188,7 @@ class DeanonymizeHandler:
                     if not report_data.get("warnings_generated_during_deanonymization")
                     else "success_with_warnings"
                 ),
-                error=None,
+                command="deanonymize",
             )
             # AJOUTEZ CETTE LIGNE POUR AFFICHER L'ID DU JOB
             if not dry_run and output_path:

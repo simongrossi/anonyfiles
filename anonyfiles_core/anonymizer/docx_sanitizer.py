@@ -5,8 +5,8 @@ personnelles sans apparaître dans le texte des paragraphes.
 * Révisions (suivi des modifications) : le texte supprimé (``w:del``) reste
   dans le fichier, et le texte inséré (``w:ins``) n'est pas vu par
   ``Paragraph.text`` / ``Paragraph.runs`` de python-docx, donc il n'est ni
-  analysé ni remplacé. On accepte toutes les révisions AVANT l'extraction pour
-  que l'anonymisation porte sur le texte final.
+  analysé ni remplacé. On applique les révisions prises en charge AVANT
+  l'extraction pour que l'anonymisation porte sur le texte final.
 * Commentaires : texte et auteurs des commentaires de relecture.
 * Propriétés du document : auteur, « modifié par », titre, société…
 """
@@ -18,7 +18,9 @@ from typing import Any
 
 from docx.oxml.ns import qn
 
-_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_TABLE = qn("w:tbl")
+_TABLE_ROW = qn("w:tr")
+_VERTICAL_MERGE = qn("w:vMerge")
 
 # Contenu supprimé ou déplacé (ancienne position) : à retirer entièrement.
 _REMOVED_REVISION_TAGS = ("w:del", "w:moveFrom")
@@ -35,6 +37,7 @@ _DROPPED_REVISION_MARKERS = (
     "w:trPrChange",
     "w:tblPrExChange",
     "w:numberingChange",
+    "w:cellIns",
     "w:moveFromRangeStart",
     "w:moveFromRangeEnd",
     "w:moveToRangeStart",
@@ -100,11 +103,38 @@ def _unwrap(element: Any) -> None:
     parent.remove(element)
 
 
+def _remove_deleted_table_rows(root: Any) -> int:
+    deleted_rows = set(root.xpath(".//w:tr[w:trPr/w:del]"))
+    affected_tables = set()
+    for row in deleted_rows:
+        if any(parent in deleted_rows for parent in row.iterancestors(_TABLE_ROW)):
+            continue
+        table = next(row.iterancestors(_TABLE), None)
+        if table is None or any(
+            next(merge.iterancestors(_TABLE_ROW), None) is row
+            for merge in row.iter(_VERTICAL_MERGE)
+        ):
+            raise ValueError("Suppression suivie de ligne Word non prise en charge.")
+        affected_tables.add(table)
+        _remove(row)
+
+    for table in affected_tables:
+        if not any(
+            next(row.iterancestors(_TABLE), None) is table
+            for row in table.iter(_TABLE_ROW)
+        ):
+            _remove(table)
+
+    return len(deleted_rows)
+
+
 def accept_tracked_changes(doc: Any) -> int:
-    """Accepte toutes les révisions de toutes les parties. Renvoie leur nombre."""
+    """Applique les révisions prises en charge dans les parties Word lues."""
     changed = 0
     for part in _xml_parts(doc):
         root = part._element
+        # Le marqueur w:del dans w:trPr supprime la ligne entière.
+        changed += _remove_deleted_table_rows(root)
         for tag in _REMOVED_REVISION_TAGS:
             for el in root.xpath(f".//{tag}"):
                 _remove(el)
@@ -122,6 +152,10 @@ def accept_tracked_changes(doc: Any) -> int:
                 else:
                     _unwrap(el)
                 changed += 1
+        if root.xpath(".//w:tcPr/w:cellDel | .//w:tcPr/w:cellMerge"):
+            raise ValueError(
+                "Révision de structure d'une cellule Word non prise en charge."
+            )
     return changed
 
 

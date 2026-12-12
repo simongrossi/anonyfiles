@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 import pytest
 
@@ -6,6 +7,8 @@ pytest.importorskip("fastapi")
 pytest.importorskip("aiofiles")
 pytest.importorskip("pythonjsonlogger")
 pytest.importorskip("spacy")
+pytest.importorskip("httpx")
+from fastapi.testclient import TestClient
 
 from anonyfiles_api import core_config
 from anonyfiles_api.job_utils import JOBS_DIR as JOBS_DIR_DEFAULT
@@ -15,7 +18,7 @@ from anonyfiles_api.routers.deanonymization import get_deanonymize_status
 
 @pytest.mark.asyncio
 async def test_get_deanonymize_status_uses_original_filename(tmp_path, monkeypatch):
-    job_id = "job-123"
+    job_id = uuid4()
     original_jobs_dir = core_config.JOBS_DIR
     try:
         # Rediriger les répertoires de jobs vers le dossier temporaire
@@ -24,7 +27,7 @@ async def test_get_deanonymize_status_uses_original_filename(tmp_path, monkeypat
             "anonyfiles_api.job_utils.JOBS_DIR", tmp_path, raising=False
         )
 
-        job = Job(job_id)
+        job = Job(str(job_id))
         job_dir = job.job_dir
         job_dir.mkdir(parents=True, exist_ok=True)
 
@@ -60,3 +63,11 @@ async def test_get_deanonymize_status_uses_original_filename(tmp_path, monkeypat
         monkeypatch.setattr(
             "anonyfiles_api.job_utils.JOBS_DIR", JOBS_DIR_DEFAULT, raising=False
         )
+
+
+def test_deanonymize_status_validates_job_id_format():
+    from anonyfiles_api.api import app
+
+    client = TestClient(app)
+    assert client.get("/deanonymize_status/not-a-uuid").status_code == 422
+    assert client.get(f"/deanonymize_status/{uuid4()}").status_code == 404

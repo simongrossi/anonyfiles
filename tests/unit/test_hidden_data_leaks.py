@@ -1,11 +1,17 @@
 """Données personnelles cachées hors du texte visible (journal, métadonnées,
 révisions, commentaires, annotations…) : elles ne doivent pas survivre."""
 
+import json
 import zipfile
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
+from anonyfiles_api import core_config
+from anonyfiles_api.job_utils import Job
+from anonyfiles_api.routers.anonymization import _handle_job_error
+from anonyfiles_cli.cli_logger import CLIUsageLogger
 from anonyfiles_core.anonymizer.run_logger import log_run_event
 
 SECRET = "Dupont"
@@ -14,29 +20,19 @@ SECRET = "Dupont"
 # --- Journal persistant -----------------------------------------------------
 
 
-class _CapturingLogger:
-    entries: list = []
-
-    @classmethod
-    def log_run(cls, info):
-        cls.entries.append(info)
-
-
-def test_run_log_contains_counts_but_no_detected_values():
-    _CapturingLogger.entries = []
+def test_run_log_contains_counts_but_no_detected_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(CLIUsageLogger, "LOG_BASE_DIR", tmp_path)
+    run_id = str(uuid4())
     log_run_event(
-        logger=_CapturingLogger,
-        run_id="job-1",
-        input_file="in.txt",
-        output_file="out.txt",
-        mapping_file="map.csv",
-        log_entities_file="ent.csv",
+        logger=CLIUsageLogger,
+        run_id=run_id,
         entities_detected=[
             ("Jean Dupont", "PER"),
             ("Marie Dupont", "PER"),
             ("Paris", "LOC"),
+            ("Libellé de test", SECRET),
         ],
-        total_replacements=3,
+        total_replacements=4,
         audit_log=[
             {
                 "pattern": "Jean Dupont",
@@ -51,32 +47,61 @@ def test_run_log_contains_counts_but_no_detected_values():
                 "count": 1,
                 "original_text_for_custom_rule": "Dupont SA",
             },
+            {"type": f"spacy_{SECRET}", "count": 1},
         ],
         status="success",
+        command="anonymize",
     )
-    entry = _CapturingLogger.entries[-1]
-    assert SECRET not in repr(entry)
-    assert "NOM001" not in repr(entry)
-    assert entry["entities_by_type"] == {"LOC": 1, "PER": 2}
-    assert entry["entities_detected_count"] == 3
-    assert entry["replacements_by_rule_type"] == {"custom_text": 1, "spacy_PER": 2}
+    line = next(tmp_path.rglob("cli_audit_log.jsonl")).read_text(encoding="utf-8")
+    assert SECRET not in line
+    assert "NOM001" not in line
+    entry = json.loads(line)
+    assert entry["run_id"] == run_id
+    assert entry["entities_by_type"] == {"AUTRE": 1, "LOC": 1, "PER": 2}
+    assert entry["entities_detected_count"] == 4
+    assert entry["replacements_by_rule_type"] == {
+        "AUTRE": 1,
+        "custom_text": 1,
+        "spacy_PER": 2,
+    }
 
 
-def test_run_log_accepts_plain_codes_from_deanonymization():
-    _CapturingLogger.entries = []
+def test_run_log_accepts_plain_codes_from_deanonymization(tmp_path, monkeypatch):
+    monkeypatch.setattr(CLIUsageLogger, "LOG_BASE_DIR", tmp_path)
     log_run_event(
-        logger=_CapturingLogger,
-        run_id="job-2",
-        input_file="",
-        output_file="",
-        mapping_file="",
-        log_entities_file="",
+        logger=CLIUsageLogger,
+        run_id="20261212-120000",
         entities_detected=["NOM001", "NOM002"],
         total_replacements=2,
         audit_log=None,
-        status="success",
+        status="success_with_warnings",
+        command="deanonymize",
     )
-    assert _CapturingLogger.entries[-1]["entities_by_type"] == {"SANS_TYPE": 2}
+    entry = CLIUsageLogger.get_last_runs(1)[0]
+    assert entry["entities_by_type"] == {"SANS_TYPE": 2}
+    assert entry["success"] is True
+
+
+def test_persistent_audit_uses_error_codes_for_api_and_cli(tmp_path, monkeypatch):
+    monkeypatch.setattr(CLIUsageLogger, "LOG_BASE_DIR", tmp_path / "logs")
+    monkeypatch.setattr(core_config, "JOBS_DIR", tmp_path / "jobs")
+    job = Job(str(uuid4()))
+    source_name = "document-interne.txt"
+    error = FileNotFoundError(2, "fichier de test manquant", source_name)
+
+    _handle_job_error(job, error, "Lecture du document")
+    CLIUsageLogger.log_error(error)
+
+    assert source_name in job.status_file_path.read_text(encoding="utf-8")
+    audit = next((tmp_path / "logs").rglob("cli_audit_log.jsonl"))
+    lines = audit.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert all(source_name not in line and str(error) not in line for line in lines)
+    api_event, cli_event = map(json.loads, lines)
+    assert api_event["run_id"] == job.job_id
+    assert api_event["error_code"] == "processing_error"
+    assert set(cli_event) == {"timestamp", "success", "error_code"}
+    assert cli_event["error_code"] == "file_error"
 
 
 # --- Word ---------------------------------------------------------------------

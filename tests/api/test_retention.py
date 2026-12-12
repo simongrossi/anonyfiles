@@ -1,14 +1,21 @@
 import asyncio
+import json
 import os
 import time
+from threading import Event
 
+from anonyfiles_api import core_config
+from anonyfiles_api.job_queue import JobQueue
+from anonyfiles_api.job_utils import Job
 from anonyfiles_api.retention import purge_expired_jobs, run_purge_loop
 
 
-def _make_job(jobs_dir, name, age_seconds, now):
+def _make_job(jobs_dir, name, age_seconds, now, status="finished"):
     job_dir = jobs_dir / name
     job_dir.mkdir(parents=True)
-    (job_dir / "status.json").write_text('{"status": "finished"}', encoding="utf-8")
+    (job_dir / "status.json").write_text(
+        json.dumps({"status": status}), encoding="utf-8"
+    )
     (job_dir / "input_mapping.csv").write_text("Jean Dupont,PER_1", encoding="utf-8")
     # Vieillit le répertoire en reculant son mtime.
     old = now - age_seconds
@@ -74,6 +81,77 @@ def test_run_purge_loop_sweeps_then_stops(tmp_path):
 
     asyncio.run(scenario())
     assert not expired.exists()
+
+
+def test_purge_keeps_queued_and_running_jobs_until_completion(tmp_path, monkeypatch):
+    monkeypatch.setattr(core_config, "JOBS_DIR", tmp_path)
+    ttl = 3600
+    now = time.time()
+    orphan = _make_job(tmp_path, "orphan", ttl + 60, now, status="pending")
+    expired = _make_job(tmp_path, "expired", ttl + 60, now)
+    started = Event()
+    release = Event()
+
+    def finish_job(job_id, wait_for_release=False):
+        if wait_for_release:
+            started.set()
+            assert release.wait(timeout=10)
+        Job(job_id).set_status_as_finished_sync({"audit_log": []})
+
+    async def scenario():
+        queue = JobQueue()
+        await queue.start()
+        try:
+            await queue.enqueue(
+                job_id="running",
+                kind="test",
+                func=finish_job,
+                kwargs={"job_id": "running", "wait_for_release": True},
+            )
+            assert await asyncio.to_thread(started.wait, 5)
+            await queue.enqueue(
+                job_id="queued",
+                kind="test",
+                func=finish_job,
+                kwargs={"job_id": "queued"},
+            )
+
+            old = now - ttl - 60
+            active_paths = [tmp_path / "queued", tmp_path / "running"]
+            for path in active_paths:
+                os.utime(path, (old, old))
+
+            stop = asyncio.Event()
+
+            async def begin_single_sweep():
+                stop.set()
+                return await queue.active_job_ids()
+
+            await run_purge_loop(
+                tmp_path,
+                max_age_seconds=ttl,
+                interval_seconds=60,
+                stop_event=stop,
+                get_active_job_ids=begin_single_sweep,
+            )
+            assert all(path.is_dir() for path in active_paths)
+            assert not expired.exists()
+            assert not orphan.exists()
+
+            release.set()
+            await asyncio.wait_for(queue.join(), timeout=5)
+
+            assert await queue.active_job_ids() == set()
+            assert purge_expired_jobs(tmp_path, ttl) == []
+            assert purge_expired_jobs(tmp_path, ttl, now=time.time() + ttl + 60) == [
+                "queued",
+                "running",
+            ]
+        finally:
+            release.set()
+            await queue.stop()
+
+    asyncio.run(scenario())
 
 
 def test_run_purge_loop_disabled_keeps_everything(tmp_path):

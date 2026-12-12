@@ -76,6 +76,7 @@ async def _start_runtime(fastapi_app: FastAPI) -> None:
                 max_age_seconds=app_config.job_retention_hours * 3600,
                 interval_seconds=app_config.job_purge_interval_minutes * 60,
                 stop_event=fastapi_app.state.purge_stop_event,
+                get_active_job_ids=fastapi_app.state.job_queue.active_job_ids,
             )
         )
 

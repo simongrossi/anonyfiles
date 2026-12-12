@@ -18,6 +18,8 @@ import asyncio
 import logging
 import shutil
 import time
+from collections.abc import Awaitable, Callable
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 
 logger = logging.getLogger("anonyfiles_api.retention")
@@ -27,6 +29,8 @@ def purge_expired_jobs(
     jobs_dir: Path,
     max_age_seconds: float,
     now: float | None = None,
+    *,
+    active_job_ids: AbstractSet[str] = frozenset(),
 ) -> list[str]:
     """Supprime les répertoires de jobs plus vieux que ``max_age_seconds``.
 
@@ -34,6 +38,7 @@ def purge_expired_jobs(
         jobs_dir: Répertoire racine contenant un sous-dossier par job.
         max_age_seconds: Âge maximal autorisé (basé sur le mtime du dossier).
         now: Horodatage de référence (injectable pour les tests).
+        active_job_ids: Jobs en attente ou en cours au début du balayage.
 
     Returns:
         La liste des identifiants de jobs (noms de dossiers) supprimés.
@@ -49,7 +54,7 @@ def purge_expired_jobs(
     deleted: list[str] = []
 
     for entry in sorted(jobs_dir.iterdir()):
-        if not entry.is_dir():
+        if entry.name in active_job_ids or not entry.is_dir():
             continue
         try:
             age = reference - entry.stat().st_mtime
@@ -79,6 +84,8 @@ async def run_purge_loop(
     max_age_seconds: float,
     interval_seconds: float,
     stop_event: asyncio.Event,
+    *,
+    get_active_job_ids: Callable[[], Awaitable[AbstractSet[str]]] | None = None,
 ) -> None:
     """Balaye ``jobs_dir`` au démarrage puis toutes les ``interval_seconds``.
 
@@ -97,7 +104,17 @@ async def run_purge_loop(
     )
     while not stop_event.is_set():
         try:
-            await asyncio.to_thread(purge_expired_jobs, jobs_dir, max_age_seconds)
+            now = time.time()
+            active_job_ids = (
+                await get_active_job_ids() if get_active_job_ids else frozenset()
+            )
+            await asyncio.to_thread(
+                purge_expired_jobs,
+                jobs_dir,
+                max_age_seconds,
+                now=now,
+                active_job_ids=active_job_ids,
+            )
         except Exception as exc:
             logger.error("Rétention: erreur inattendue pendant la purge (%s).", exc)
         try:
