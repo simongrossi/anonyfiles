@@ -1,5 +1,6 @@
 # anonyfiles_cli/commands/utils.py
 
+import importlib.metadata
 import json
 import time
 from datetime import datetime
@@ -25,9 +26,11 @@ class ExitCodes:
 @app.command(name="version", help="Affiche la version d'Anonyfiles.")
 def show_version():
     """Affiche la version d'Anonyfiles."""
-    console.console.print(
-        "🔧 [bold]Anonyfiles CLI[/bold] - Version 1.2.0"
-    )  # Mise à jour de la version
+    try:
+        version = importlib.metadata.version("anonyfiles")
+    except importlib.metadata.PackageNotFoundError:
+        version = "inconnue"
+    console.console.print(f"🔧 [bold]Anonyfiles CLI[/bold] - Version {version}")
     console.console.print("Outil d'anonymisation de fichiers basé sur spaCy")
     console.console.print("📚 Documentation: https://github.com/simongrossi/anonyfiles")
 

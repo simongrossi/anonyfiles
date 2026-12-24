@@ -10,6 +10,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) et la ge
 
 ### Corrigé
 - **Release : les binaires desktop n'étaient pas publiés.** `ci.yml` et `desktop-build.yml` se déclenchent tous deux sur les tags `v*` et appelaient `action-gh-release` sur la même release. Depuis l'activation des releases immuables, le perdant de la course voit ses assets rejetés (`Cannot upload asset to an immutable release`) : `ci.yml`, plus rapide, publiait les wheels et les six binaires desktop arrivaient trop tard. La release `v1.6.1` ne contenait donc aucun `.dmg`, `.msi` ni `.AppImage`, alors que ses notes annonçaient les trois plateformes. Le job `release` de `desktop-build.yml` est désormais seul propriétaire de la release : il construit aussi les wheels, crée la release en draft, y attache tous les fichiers, puis la publie.
+- **Versions affichées et livrées incohérentes** (issue #85). « À propos » et `anonyfiles-cli version` affichaient `1.2.0` en dur, et les installeurs comme les wheels portaient tous la version `0.1.0`. La GUI lit désormais `package.json` (Tauri aussi), la CLI les métadonnées du paquet, et tous les manifestes sont alignés. Un test vérifie cet alignement et le workflow desktop refuse un tag qui ne correspond pas à la version du projet.
 
 ## [1.6.1] – 2026-08-20
 
