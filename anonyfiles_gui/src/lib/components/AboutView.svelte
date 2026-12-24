@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Info, Sparkles, ExternalLink, Wrench } from 'lucide-svelte';
+  import { version } from '../../../package.json';
 </script>
 
 <div class="w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
@@ -60,7 +61,7 @@
   </section>
 
   <div class="flex flex-col items-center gap-2 mt-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span>Anonyfiles — <span class="ui-badge-brand">v1.2.0</span></span>
+    <span>Anonyfiles — <span class="ui-badge-brand">v{version}</span></span>
     <span>
       Développé par Simon Grossi ·
       <a
